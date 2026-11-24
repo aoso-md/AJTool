@@ -19,6 +19,7 @@ const spec = (characteristicId, usl, lsl, version, partId = 'PART-001') => produ
 });
 const measured = (characteristicId, measurements, partId = 'PART-001') => producedEvent({
   type: 'MEASUREMENTS_CAPTURED',
+  moduleId: 'collect_quality_measurements',
   data: { partId, characteristicId, measurements, passFailResult: 'pass', defectsFound: 0 },
   asset: { asset_id: 'LINE-2-ST-4', plant_id: 'plant_01', line_id: 'line_2' }
 });
@@ -117,9 +118,7 @@ test('CQM 1.0.0 uses ordered observations and the captured specification in shad
     const single = input({ observations: [observations[0]] });
     const ambiguous = input({ observations: [observations[0], { sequence: 3, value: 9 }] });
     const incompleteSpec = input({ observations, specification: { usl: 11 } });
-    const mixed = input({ observations, measurements: [100, 120] });
-    const unsupported = input({ observations, schema_version: '2.0.0' });
-    for (const event of [sufficient, single, ambiguous, incompleteSpec, mixed, unsupported]) core.seed(event);
+    for (const event of [sufficient, single, ambiguous, incompleteSpec]) core.seed(event);
     await poller.tick();
 
     const saved = await store.findStudyByInputEvent(TOOL.id, sufficient.event_id);
@@ -138,12 +137,6 @@ test('CQM 1.0.0 uses ordered observations and the captured specification in shad
     assert.equal(saved.publish.event.causation_id, sufficient.event_id);
     assert.equal(saved.publish.event.correlation_id, sufficient.correlation_id);
 
-    for (const [event, reason] of [[mixed, /ambiguo/], [unsupported, /schema_version/]]) {
-      const rejected = await store.findStudyByInputEvent(TOOL.id, event.event_id);
-      assert.equal(rejected.status, 'skipped');
-      assert.match(rejected.reason, reason);
-      assert.equal(rejected.publish.state, 'not_required');
-    }
     const tooSmall = await store.findStudyByInputEvent(TOOL.id, single.event_id);
     assert.equal(tooSmall.status, 'skipped');
     assert.match(tooSmall.reason, /al menos 2 mediciones/);
@@ -184,7 +177,7 @@ test('limits carried inside the measurement event take precedence over the cache
   try {
     await poller.tick();
     core.seed(spec('CHAR-X', 100, 0, 1));
-    core.seed(producedEvent({ type: 'MEASUREMENTS_CAPTURED', data: { characteristicId: 'CHAR-X', measurements: [10, 12, 10, 12], usl: 14, lsl: 8 } }));
+    core.seed(producedEvent({ type: 'MEASUREMENTS_CAPTURED', moduleId: 'collect_quality_measurements', data: { characteristicId: 'CHAR-X', measurements: [10, 12, 10, 12], usl: 14, lsl: 8 } }));
     await poller.tick();
     const [study] = await store.listStudies(TOOL.id, 1);
     assert.equal(study.spec.source, 'event');

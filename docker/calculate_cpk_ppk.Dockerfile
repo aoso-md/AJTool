@@ -15,7 +15,7 @@
 # One origin serves everything:  /  the SPA  ·  /api/*  the API  ·  /auth/*  OIDC
 # =============================================================================
 
-ARG NODE_IMAGE=node:22-slim
+ARG NODE_IMAGE=node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 
 # --- 1. Frontend (React) -----------------------------------------------------
 FROM ${NODE_IMAGE} AS web
@@ -36,11 +36,15 @@ ARG VITE_DASHBOARD_URL=""
 RUN VITE_DASHBOARD_URL="${VITE_DASHBOARD_URL}" pnpm run build
 
 # --- 2. Runtime --------------------------------------------------------------
-FROM ${NODE_IMAGE} AS runtime
+FROM  AS runtime
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 ENV NODE_ENV=production
 WORKDIR /app
 RUN corepack enable
+ARG AJTOOL_RELEASE_REVISION=uncommitted
+ENV CPK_BUILD_REVISION=${AJTOOL_RELEASE_REVISION}
+LABEL org.opencontainers.image.revision=${AJTOOL_RELEASE_REVISION}
+COPY db/review/certs/supabase-prod-ca-2021.crt /app/certs/supabase-prod-ca-2021.crt
 
 # Production dependencies only. Nothing in the container may depend on a
 # devDependency.
