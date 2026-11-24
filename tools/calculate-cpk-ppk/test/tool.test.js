@@ -117,7 +117,9 @@ test('CQM 1.0.0 uses ordered observations and the captured specification in shad
     const single = input({ observations: [observations[0]] });
     const ambiguous = input({ observations: [observations[0], { sequence: 3, value: 9 }] });
     const incompleteSpec = input({ observations, specification: { usl: 11 } });
-    for (const event of [sufficient, single, ambiguous, incompleteSpec]) core.seed(event);
+    const mixed = input({ observations, measurements: [100, 120] });
+    const unsupported = input({ observations, schema_version: '2.0.0' });
+    for (const event of [sufficient, single, ambiguous, incompleteSpec, mixed, unsupported]) core.seed(event);
     await poller.tick();
 
     const saved = await store.findStudyByInputEvent(TOOL.id, sufficient.event_id);
@@ -136,6 +138,12 @@ test('CQM 1.0.0 uses ordered observations and the captured specification in shad
     assert.equal(saved.publish.event.causation_id, sufficient.event_id);
     assert.equal(saved.publish.event.correlation_id, sufficient.correlation_id);
 
+    for (const [event, reason] of [[mixed, /ambiguo/], [unsupported, /schema_version/]]) {
+      const rejected = await store.findStudyByInputEvent(TOOL.id, event.event_id);
+      assert.equal(rejected.status, 'skipped');
+      assert.match(rejected.reason, reason);
+      assert.equal(rejected.publish.state, 'not_required');
+    }
     const tooSmall = await store.findStudyByInputEvent(TOOL.id, single.event_id);
     assert.equal(tooSmall.status, 'skipped');
     assert.match(tooSmall.reason, /al menos 2 mediciones/);

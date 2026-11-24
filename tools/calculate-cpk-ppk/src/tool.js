@@ -246,7 +246,7 @@ export function createCapabilityTool ({ store, core, publisher, log = console })
     }
 
     const data = event.data || {};
-    const cqmObservationPayload = data.schema_version === '1.0.0' && !Object.hasOwn(data, 'measurements');
+    const cqmObservationPayload = Object.hasOwn(data, 'observations') || (Object.hasOwn(data, 'schema_version') && !Object.hasOwn(data, 'measurements'));
     const part = cqmObservationPayload ? data.part_id : data.partId;
     const characteristic = cqmObservationPayload ? data.characteristic_id : data.characteristicId;
     const partId = part == null ? null : String(part);
@@ -272,7 +272,13 @@ export function createCapabilityTool ({ store, core, publisher, log = console })
         eventSnapshotOnly: cqmObservationPayload
       });
 
-      if (!measurements) {
+      if (cqmObservationPayload && data.schema_version !== '1.0.0') {
+        study.status = 'skipped';
+        study.reason = 'La captura CQM requiere schema_version 1.0.0.';
+      } else if (cqmObservationPayload && Object.hasOwn(data, 'measurements')) {
+        study.status = 'skipped';
+        study.reason = 'La captura contiene observations y measurements; el formato es ambiguo.';
+      } else if (!measurements) {
         study.status = 'skipped';
         study.reason = cqmObservationPayload
           ? 'El evento requiere `observations` con valores numéricos y secuencias únicas válidas.'
