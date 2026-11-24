@@ -36,7 +36,7 @@ ARG VITE_DASHBOARD_URL=""
 RUN VITE_DASHBOARD_URL="${VITE_DASHBOARD_URL}" pnpm run build
 
 # --- 2. Runtime --------------------------------------------------------------
-FROM  AS runtime
+FROM ${NODE_IMAGE} AS runtime
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 ENV NODE_ENV=production
 WORKDIR /app
