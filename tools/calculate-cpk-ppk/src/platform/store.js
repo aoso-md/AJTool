@@ -64,6 +64,15 @@ function createMemoryStore () {
   const specKey = (partId, characteristicId) => `${partId || ''}::${characteristicId}`;
 
   const store = {
+    memoryCheckpoint () {
+      return structuredClone(Object.fromEntries(Object.entries({ studies, cursors, specs, settings,
+        settingsHistory, identities, inbox, outbox, manualCommands }).map(([name, map]) => [name, [...map]])));
+    },
+    async maintenanceCounts () {
+      const byState = {};
+      for (const row of outbox.values()) byState[row.state] = (byState[row.state] || 0) + 1;
+      return { scope:'replica', inboxRecorded:inbox.size, outboxByState:byState };
+    },
     async saveStudy (study) {
       studies.set(study.id, structuredClone(study));
       if (studies.size > MEMORY_STUDY_LIMIT) {
@@ -532,6 +541,7 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
 
   return {
     transactional: state.required,
+    memoryCheckpoint: state.required ? undefined : () => memory.memoryCheckpoint(),
     async withPollerLock (name, run) {
       if (!state.required) return run();
       return this.executeTransaction(async (client) => {
@@ -956,6 +966,17 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
       return memory.getManualCommand(tool, commandId);
     },
 
+    async maintenanceCounts () {
+      if (!state.required) return memory.maintenanceCounts();
+      return this.executeTransaction(async client => {
+        const { rows } = await client.query(
+          `SELECT (SELECT count(*)::text FROM public.event_inbox WHERE tool=$1) AS inbox,
+           (SELECT jsonb_object_agg(state,n) FROM
+             (SELECT state,count(*)::text AS n FROM public.event_outbox WHERE tool=$1 GROUP BY state) counts) AS outbox`,
+          ['calculate_cpk_ppk']);
+        return { scope:'database', inboxRecorded:rows[0].inbox, outboxByState:rows[0].outbox || {} };
+      });
+    },
     async executeTransaction (fn) {
       if (!state.required) {
         return await fn({ isMemory: true });

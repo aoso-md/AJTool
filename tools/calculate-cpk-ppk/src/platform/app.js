@@ -48,7 +48,7 @@ export function actorOf (caller) {
   };
 }
 
-export function createApp ({ tool, config, core, store, poller, publisher, registerRoutes, log = console }) {
+export function createApp ({ maintenance, tool, config, core, store, poller, publisher, registerRoutes, log = console }) {
   const app = express();
   app.disable('x-powered-by');
   // Behind Railway's proxy: real client IP and protocol.
@@ -129,8 +129,9 @@ export function createApp ({ tool, config, core, store, poller, publisher, regis
     (req.caller.roles || []).some((role) => QUALITY_ROLES.includes(role))
   );
 
-  registerOutboxRoutes(api, {store, toolId:tool.id, requireQuality:requireRole(...QUALITY_ROLES), actorOf});
-  registerRoutes(api, { requireQuality: requireRole(...QUALITY_ROLES), actorOf, canEdit });
+  const domainApi = maintenance ? maintenance.routes(api) : api;
+  registerOutboxRoutes(domainApi, {store, toolId:tool.id, requireQuality:requireRole(...QUALITY_ROLES), actorOf});
+  registerRoutes(domainApi, { requireQuality: requireRole(...QUALITY_ROLES), actorOf, canEdit });
 
   app.use('/api', api);
   // Unknown /api is JSON 404, BEFORE the SPA fallback, so a typo'd endpoint

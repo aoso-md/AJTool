@@ -45,3 +45,23 @@ historial con quién, cuándo, por qué y antes/después.
 
 Los cambios aplican solo a estudios **nuevos**: cada estudio guarda los criterios
 con los que se evaluó, y el evento publicado a la plataforma los lleva dentro.
+
+### Mantenimiento del proceso de CPK en Linux
+
+Desde la consola autorizada de **cada réplica**, usar la ruta que imprime el servidor al arrancar como `CPK maintenance socket`. El directorio del socket es privado. Los comandos se ejecutan en el contenedor, con el mismo usuario del proceso. Ejemplo usando la variable local `SOCKET` con esa ruta:
+
+```sh
+node src/maintenance-cli.js "$SOCKET" pause
+node src/maintenance-cli.js "$SOCKET" status
+```
+
+Esperar `phase=paused` en cada réplica. Los trabajos ya iniciados terminan, las nuevas escrituras HTTP reciben 503 y las lecturas siguen disponibles. El cursor avanza sólo por procesamiento normal de la tanda en curso. Comprobar el identificador de cada réplica contra el inventario oficial y conservar sus acuses. En PostgreSQL los conteos de inbox y outbox son compartidos, no deben sumarse entre réplicas. La pausa es local al proceso y se pierde cuando se reemplaza. Detener el corte si cambia el conjunto de réplicas.
+
+En RAM, con la réplica aún pausada, exportar a un archivo **nuevo** en un directorio privado. Copiarlo a custodia cifrada autorizada antes de retirar la réplica. El archivo contiene datos de estudios y no debe incluirse en Git ni en logs.
+
+```sh
+node src/maintenance-cli.js "$SOCKET" snapshot /ruta/privada/cpk-replica.json
+sha256sum /ruta/privada/cpk-replica.json
+```
+
+El formato `cpk-ram-v1` guarda las entradas de cada mapa: estudios, cursores, especificaciones, configuración e historial, identidad, inbox, outbox y comandos manuales. Refleja los registros que conserva ese proceso en ese momento. En PostgreSQL, usar el respaldo consistente de la base una vez pausadas todas las réplicas. La captura no certifica una restauración ni incluye eventos todavía en Core. Para cancelar el mantenimiento, ejecutar `node src/maintenance-cli.js "$SOCKET" resume` por réplica y comprobar `phase=running`. Los workers respetan su configuración de inicio.

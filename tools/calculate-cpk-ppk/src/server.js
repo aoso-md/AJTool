@@ -1,3 +1,5 @@
+import { createMaintenance, listenMaintenance } from './platform/maintenance.js';
+import { hostname } from 'node:os';
 import { createOutboxWorker } from './platform/outbox-worker.js';
 // src/server.js — entry point (`node src/server.js`)
 // -----------------------------------------------------------------------------
@@ -40,16 +42,20 @@ const poller = createPoller({
 });
 
 const outboxWorker = createOutboxWorker({store,toolId:TOOL.id,core,mode:config.publishMode,log});
-const app = createApp({ tool: TOOL, config, core, store, poller, publisher, registerRoutes: domain.registerRoutes, log });
+const maintenance = createMaintenance({ poller, outboxWorker, store, replica: process.env.RAILWAY_REPLICA_ID || hostname() });
+const app = createApp({ maintenance, tool: TOOL, config, core, store, poller, publisher, registerRoutes: domain.registerRoutes, log });
 
+let control;
 const server = app.listen(config.port, () => {
   printBanner({ tool: TOOL, config, core, store, publisher, log });
   poller.start();
   outboxWorker.start();
+  if (process.platform === 'linux') control = listenMaintenance(maintenance.api, log);
 });
 
 async function shutdown (signal) {
   log.info(`${signal} received — stopping poller, then HTTP`);
+  control?.close();
   await poller.stop();
   await outboxWorker.stop();
   server.close(() => {

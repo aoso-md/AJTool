@@ -71,7 +71,7 @@ export function createOutboxWorker ({ store, toolId, core, mode = 'shadow', dest
     finally { active=null; }
     if (!stopped) { timer=setTimeout(loop,intervalMs); timer.unref?.(); }
   }
-  return { claim, finish, tick, status:()=>({...status,mode}), start () {
+  return { claim, finish, tick, status:()=>({...status,mode,active:Boolean(active)}), start () {
     stopped=false;
     if (!store.transactional || mode!=='live') { status.state='shadow'; return; }
     loop();
