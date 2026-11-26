@@ -13,15 +13,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   cpk:
-    if: github.ref == 'refs/tags/cpk-dispatch-b173fab-v1' && inputs.revision == 'b173fabbd8839a37ca27edb8004d21dcac0f074c'
+    if: github.ref == 'refs/tags/cpk-dispatch-d8cf7fa-v1' && inputs.revision == 'd8cf7fa475a3f22dba438629195418d7a556a5a5'
     environment: cpk-production
     runs-on: ubuntu-latest
     env:
-      REV: b173fabbd8839a37ca27edb8004d21dcac0f074c
+      REV: d8cf7fa475a3f22dba438629195418d7a556a5a5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: b173fabbd8839a37ca27edb8004d21dcac0f074c
+          ref: d8cf7fa475a3f22dba438629195418d7a556a5a5
           persist-credentials: false
       - name: Verify approved checkpoint and rollback evidence
         env:
