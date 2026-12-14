@@ -53,6 +53,7 @@ env:
       {
         "name":    "cpk-ppk",
         "service": "calculate-cpk-ppk",
+        "environment": "cpk-production",
         "secret":  "RAILWAY_TOKEN_CCP",
         "health":  "https://calculate-cpk-ppk-production.up.railway.app/health",
         "paths":   ["tools/calculate-cpk-ppk/",
@@ -62,6 +63,7 @@ env:
       {
         "name":    "msa",
         "service": "run-msa-analysis",
+        "environment": "msa-production",
         "secret":  "RAILWAY_TOKEN_RMA",
         "health":  "https://run-msa-analysis-production.up.railway.app/health",
         "paths":   ["tools/run-msa-analysis/",
@@ -130,6 +132,7 @@ jobs:
       matrix:
         tool: ${{ fromJson(needs.plan.outputs.matrix) }}
 
+    environment: ${{ matrix.tool.environment }}
     name: deploy ${{ matrix.tool.name }}
 
     env:

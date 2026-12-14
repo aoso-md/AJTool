@@ -1,3 +1,4 @@
+import {consumeInput, organizationAccess, authorization} from './helpers/organization.js';
 // test/ensayo-integral.test.js — Verificación de Escenario 1 del Ensayo Integral IsoTools v1.1
 // Documento de referencia: PR-ORCA-ENS-001 (Versión 1.1, 21 de octubre de 2026)
 // Escenario 1: Nuevo instrumento de medición (Cláusulas ISO 9001: 7.1.5, 7.1.5.2, 9.1.3)
@@ -59,11 +60,11 @@ async function setupMsaServer () {
   const client = createCoreClient({ baseUrl: core.url, apiKey: core.key });
   const publisher = createPublisher({ core: client, mode: 'live', log: quiet });
   const domain = createMsaTool({ store, publisher, log: quiet });
-  const poller = createPoller({
+  const poller = createPoller({ consumeInput,
     toolId: TOOL.id, consumes: TOOL.consumes, core: client, store,
     processEvent: domain.processEvent, beforeTick: domain.beforeTick, log: quiet
   });
-  const app = createApp({
+  const app = createApp({ organizationAccess,
     tool: TOOL, config: {}, core: client, store, poller, publisher,
     registerRoutes: domain.registerRoutes, log: quiet
   });
@@ -72,7 +73,7 @@ async function setupMsaServer () {
   const post = async (path, body) => {
     const res = await fetch(base + path, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { authorization, 'content-type': 'application/json' },
       body: JSON.stringify(body)
     });
     return { status: res.status, body: await res.json() };

@@ -1,6 +1,7 @@
+import {consumeInput} from './helpers/organization.js';
 // test/platform.test.js — the platform layer: IES envelope, core client,
 // store, poller. Identical in both tools, like the code it tests.
-import { test } from 'node:test';
+import { test } from './helpers/organization.js';
 import assert from 'node:assert/strict';
 import { uuidv5, deterministicEventId, fromCore, buildChild, buildRoot, cleanAsset } from '../src/platform/ies.js';
 import { createCoreClient, normalizeBaseUrl } from '../src/platform/core-client.js';
@@ -126,7 +127,7 @@ test('poller: cold start at the tip — the backlog is NOT replayed', async () =
     core.seed(producedEvent({ type: 'WORK', data: { n: 2 } }));
     const store = await createStore({ log: quiet });
     const seen = [];
-    const poller = createPoller({
+    const poller = createPoller({ consumeInput,
       toolId: 't', consumes: ['WORK'], core: createCoreClient({ baseUrl: core.url, apiKey: core.key }),
       store, processEvent: async (e) => { seen.push(e.data.n); }, log: quiet
     });
@@ -155,7 +156,7 @@ test('poller: a retryable failure keeps the cursor on the last finished event', 
     core.seed(producedEvent({ type: 'WORK', data: { n: 1 } }));
     core.seed(producedEvent({ type: 'WORK', data: { n: 2 } }));
     let calls = 0;
-    const poller = createPoller({
+    const poller = createPoller({ consumeInput,
       toolId: 't', consumes: ['WORK'], core: createCoreClient({ baseUrl: core.url, apiKey: core.key }), store, log: quiet,
       processEvent: async (e) => {
         calls += 1;
@@ -176,7 +177,7 @@ test('poller: a retryable failure keeps the cursor on the last finished event', 
 });
 
 test('poller without core config is disabled, and says why', () => {
-  const poller = createPoller({ toolId: 't', consumes: ['X'], core: createCoreClient({}), store: {}, processEvent: async () => {}, log: quiet });
+  const poller = createPoller({ consumeInput, toolId: 't', consumes: ['X'], core: createCoreClient({}), store: {}, processEvent: async () => {}, log: quiet });
   poller.start();
   const s = poller.status();
   assert.equal(s.state, 'disabled');

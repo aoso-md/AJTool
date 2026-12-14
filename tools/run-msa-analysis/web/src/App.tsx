@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Ruler } from 'lucide-react';
 import { AppShell, Tab } from './components/AppShell';
 import { EmptyState } from './components/primitives';
@@ -17,6 +17,15 @@ export const CLAUSE = '7.1.5.2 — trazabilidad de las mediciones';
 
 export function App() {
   const path = usePath();
+  const [access, setAccess] = useState<'loading'|'allowed'|'subscription'|'unavailable'>('loading');
+  useEffect(() => {
+    let active = true;
+    fetch('/api/status', { credentials:'same-origin' }).then(async response => {
+      const body = await response.json();
+      if (active) setAccess(response.ok ? 'allowed' : body.error === 'subscription_required' ? 'subscription' : 'unavailable');
+    }).catch(() => { if (active) setAccess('unavailable'); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     fetch('/auth/me', { credentials: 'same-origin' })
@@ -25,6 +34,8 @@ export function App() {
       .catch(() => setAuthMode(null));
   }, []);
 
+  if (access === 'subscription') return <main><h1>Se requiere una suscripción activa</h1><a href="https://orcalabs.mx">Ver suscripciones en ORCA</a></main>;
+  if (access !== 'allowed') return <main>{access === 'loading' ? 'Comprobando acceso…' : 'Abre la herramienta desde tu organización en ORCA.'}</main>;
   const study = match('/estudios/:id', path);
   const capture = match('/capturar/:id', path);
   let page;

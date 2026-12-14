@@ -1,3 +1,4 @@
+import { consumeOwned } from './tenant-input.js';
 import { compareSequence } from './reliability.js';
 // src/platform/poller.js
 // -----------------------------------------------------------------------------
@@ -34,6 +35,7 @@ const MAX_PAGES_PER_TICK = 20;
 const MAX_BACKOFF_MS = 60_000;
 
 export function createPoller ({
+  consumeInput = consumeOwned,
   toolId,
   consumes,
   core,
@@ -83,6 +85,8 @@ export function createPoller ({
 
   async function consume () {
     status.lastPollAt = new Date().toISOString();
+    if (consumeInput === consumeOwned && (!core.configured || core.baseUrl !== 'https://api-events.orcalabs.mx/api/v1'
+        || process.env.ORCA_CORE_OWNERSHIP_CONTRACT !== 'producer-organization-v1')) throw new Error('Core ownership contract unconfirmed');
     if (beforeTick) await beforeTick();
 
     let cursor = await store.getCursor(cursorName);
@@ -107,7 +111,8 @@ export function createPoller ({
         .sort((a, b) => compareSequence(a.seq, b.seq));
 
       for (const event of ordered) {
-        const result = await processEvent(event, { cursor: { name: cursorName, expectedSeq: String(cursor), targetSeq: String(event.seq) } });
+        const checkpoint = { name:cursorName, expectedSeq:String(cursor), targetSeq:String(event.seq) };
+        const result = await consumeInput({ core,store,event,cursor:checkpoint,process:() => processEvent(event,{cursor:checkpoint}) });
         if (store.transactional && !result?.ok) {
           throw Object.assign(new Error(`Event processing stopped: ${result?.status || 'unconfirmed'}`), { kind: result?.status === 'conflict' ? 'protocol' : 'retryable' });
         }

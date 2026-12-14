@@ -18,7 +18,7 @@ import { TOOL, createMsaTool } from './tool.js';
 const log = console;
 const config = loadConfig(process.env, TOOL);
 
-const store = await createStore({ databaseUrl: config.databaseUrl, databaseRequired: config.databaseRequired, failFast: true, log }).catch((error) => {
+const store = await createStore({ databaseUrl: config.databaseUrl, databaseRequired: true, failFast: true, log }).catch((error) => {
   log.error(error.message);
   process.exit(1);
 });

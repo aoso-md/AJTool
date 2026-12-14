@@ -15,6 +15,7 @@ import { registerOutboxRoutes } from './outbox-worker.js';
 //      never enters the picture.
 // -----------------------------------------------------------------------------
 import express from 'express';
+import { tenantGate } from './tenant.js';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import {
@@ -48,7 +49,7 @@ export function actorOf (caller) {
   };
 }
 
-export function createApp ({ maintenance, tool, config, core, store, poller, publisher, registerRoutes, log = console }) {
+export function createApp ({ organizationAccess, maintenance, tool, config, core, store, poller, publisher, registerRoutes, log = console }) {
   const app = express();
   app.disable('x-powered-by');
   // Behind Railway's proxy: real client IP and protocol.
@@ -75,7 +76,7 @@ export function createApp ({ maintenance, tool, config, core, store, poller, pub
       auth: authMode,
       persistence: store.tier(),
       publish: publisher.mode,
-      poller: { state: p.state, enabled: p.enabled, lastSuccessAt: p.lastSuccessAt, cursor: p.cursor }
+      poller: { state: p.state, enabled: p.enabled, lastSuccessAt: p.lastSuccessAt }
     });
   });
 
@@ -95,6 +96,7 @@ export function createApp ({ maintenance, tool, config, core, store, poller, pub
 
   // ── 3. API ─────────────────────────────────────────────────────────────────
   const api = express.Router();
+  api.use(tenantGate(organizationAccess));
   api.use(requireCaller);
 
   // Everything an operator (or Carlos, or a reviewer) needs to know about how
@@ -117,7 +119,7 @@ export function createApp ({ maintenance, tool, config, core, store, poller, pub
       persistence: store.tier(),
       publish: { mode: publisher.mode },
       core: { configured: core.configured, baseUrl: core.baseUrl },
-      poller: poller.status()
+      poller: { enabled: poller.status().enabled, state: poller.status().state }
     });
   });
 

@@ -51,20 +51,22 @@ test('replica waits for worker and outstanding handler, rejects new writes, snap
 });
 
 test('Linux service exposes controls only through a private per-process socket', {skip:process.platform !== 'linux',timeout:15000}, async t => {
-  const {spawn}=await import('node:child_process');
   const {request}=await import('node:http');
   const {statSync}=await import('node:fs');
   const {dirname}=await import('node:path');
-  const child=spawn(process.execPath,['src/server.js'],{env:{PATH:process.env.PATH,PORT:'18987',POLL_ENABLED:'false',CORE_PUBLISH:'shadow'},stdio:['ignore','pipe','pipe']});
-  t.after(()=>{ child.kill(); });
-  const socket=await new Promise((resolve,reject)=>{
-    const timeout=setTimeout(()=>reject(new Error('Socket startup timed out')),8000);
-    child.once('exit',()=>{clearTimeout(timeout);reject(new Error('Service exited'));});
-    child.stdout.on('data',data=>{
-      const path=data.toString().match(/CPK maintenance socket: (.*control\.sock)/)?.[1];
-      if(path){clearTimeout(timeout);resolve(path);}
-    });
-  });
+  const {listenMaintenance}=await import('../src/platform/maintenance.js');
+  const store=await createStore({log:{}});
+  const worker={start(){},async stop(){},status(){return {state:'idle'};}};
+  const maintenance=createMaintenance({store,poller:worker,outboxWorker:worker,replica:'fixture'});
+  const socketReady=Promise.withResolvers();
+  const listener=listenMaintenance(maintenance.api,{info:(_label,path)=>socketReady.resolve(path),error:console.error});
+  const socket=await socketReady.promise;
+  const app=express();
+  maintenance.routes(app).post('/api/studies',(_req,res)=>res.sendStatus(201));
+  const server=app.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port;
+  t.after(async()=>{await Promise.all([server,listener].map(s=>new Promise(resolve=>s.close(resolve)))); await store.close();});
   assert.equal(statSync(dirname(socket)).mode & 0o777,0o700);
   function local(path,method='GET') {
     return new Promise((resolve,reject)=>{
@@ -75,10 +77,10 @@ test('Linux service exposes controls only through a private per-process socket',
       req.on('error',reject);req.end();
     });
   }
-  assert.equal((await fetch('http://127.0.0.1:18987/api/pause',{method:'POST'})).status,404);
+  assert.equal((await fetch(base+'/api/pause',{method:'POST'})).status,404);
   await local('/pause','POST');
   assert.equal((await local('/status')).phase,'paused');
-  assert.equal((await fetch('http://127.0.0.1:18987/api/studies',{method:'POST'})).status,503);
+  assert.equal((await fetch(base+'/api/studies',{method:'POST'})).status,503);
   const {execFile}=await import('node:child_process');
   const {promisify}=await import('node:util');
   const {readFile,unlink}=await import('node:fs/promises');

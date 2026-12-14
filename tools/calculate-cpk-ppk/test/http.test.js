@@ -1,3 +1,4 @@
+import {consumeInput, organizationAccess, authorization} from './helpers/organization.js';
 // test/http.test.js — the HTTP surface against the platform checklist
 // (plantillas/integracion/sso/README.md §7 and docker/README.md §5).
 import { test, before, after } from 'node:test';
@@ -36,8 +37,8 @@ before(async () => {
   const core = createCoreClient({ baseUrl: 'http://127.0.0.1:9/api/v1', apiKey: CORE_SECRET });
   const publisher = createPublisher({ core, mode: 'shadow', log: quiet });
   const domain = factory({ store, core, publisher, log: quiet });
-  const poller = createPoller({ toolId: TOOL.id, consumes: TOOL.consumes, core, store, processEvent: domain.processEvent, log: quiet });
-  const app = createApp({ tool: TOOL, config: { uiDistDir: ui }, core, store, poller, publisher, registerRoutes: domain.registerRoutes, log: quiet });
+  const poller = createPoller({ consumeInput, toolId: TOOL.id, consumes: TOOL.consumes, core, store, processEvent: domain.processEvent, log: quiet });
+  const app = createApp({ organizationAccess, tool: TOOL, config: { uiDistDir: ui }, core, store, poller, publisher, registerRoutes: domain.registerRoutes, log: quiet });
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -66,11 +67,11 @@ test('/api without credentials is a 401 JSON — never a 302 to the IdP', async 
   const res = await get('/api/status');
   assert.equal(res.status, 401);
   assert.match(res.headers.get('content-type'), /json/);
-  assert.equal((await res.json()).error, 'authentication_required');
+  assert.equal((await res.json()).error, 'organization_token_required');
 });
 
-test('/api with the machine-plane key works, and never echoes the core key', async () => {
-  const res = await get('/api/status', { 'x-api-key': KEY });
+test('/api with a subscribed machine token works, and never echoes the core key', async () => {
+  const res = await get('/api/status', { authorization });
   assert.equal(res.status, 200);
   const text = await res.text();
   assert.ok(!text.includes(CORE_SECRET), 'ISOTOOLS_API_KEY must never appear in a response');
@@ -89,7 +90,7 @@ test('/auth/me in open mode says so (drives the "SSO desactivado" banner)', asyn
 });
 
 test('unknown /api route is JSON 404, not the SPA shell', async () => {
-  const res = await get('/api/does-not-exist', { 'x-api-key': KEY });
+  const res = await get('/api/does-not-exist', { authorization });
   assert.equal(res.status, 404);
   assert.match(res.headers.get('content-type'), /json/);
 });
@@ -109,3 +110,5 @@ test('the SPA is served from the same origin, deep links included', async () => 
   assert.equal(asset.status, 200);
   assert.match(asset.headers.get('cache-control'), /immutable/);
 });
+
+test('a shared API key alone cannot enter the customer API',async()=>{assert.equal((await get('/api/status',{'x-api-key':KEY})).status,401);});

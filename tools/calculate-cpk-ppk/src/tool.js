@@ -1,3 +1,4 @@
+import { consumeOwned } from './platform/tenant-input.js';
 import { inboxEvent, transactionStore, outboxPublisher, compareSequence, manualRoute } from './platform/reliability.js';
 // src/tool.js — calculate_cpk_ppk on the ORCA platform
 // -----------------------------------------------------------------------------
@@ -212,9 +213,10 @@ export function createCapabilityTool ({ store, core, publisher, log = console })
       for (const raw of events) {
         const event = fromCore(raw);
         if (store.transactional) {
-          const result = await store.processEventTransaction({
+          const checkpoint = {name:SPEC_CURSOR, expectedSeq:(await store.getCursorState(SPEC_CURSOR))?.seq ?? null, targetSeq:String(event.seq)};
+          const result = await consumeOwned({ core, store, event, cursor:checkpoint, process:() => store.processEventTransaction({
             tool: TOOL.id, consumer: SPEC_CURSOR, event: inboxEvent(event),
-            cursor: { name: SPEC_CURSOR, expectedSeq: (await store.getCursorState(SPEC_CURSOR))?.seq ?? null, targetSeq: String(event.seq) },
+            cursor:checkpoint,
             handler: async (tx) => {
               if (event.type !== SPEC_EVENT || event.module?.id !== 'manage_product_specs') {
                 tx.reject({ code: 'invalid_spec_source', reason: 'Unexpected specification producer' }); return;
@@ -223,7 +225,7 @@ export function createCapabilityTool ({ store, core, publisher, log = console })
               if (!specs.length) tx.reject({ code: 'invalid_specification', reason: 'No valid specification limits' });
               for (const spec of specs) await tx.upsertSpec(spec);
             }
-          });
+          }) });
           if (!result.ok) throw Object.assign(new Error(`Specification stopped: ${result.status}`), { kind: 'protocol' });
         } else {
           for (const spec of specsFromEvent(event)) await store.upsertSpec(spec);

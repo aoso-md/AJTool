@@ -1,3 +1,4 @@
+import { organization } from './tenant.js';
 import { sequenceValue } from './reliability.js';
 // src/platform/ies.js
 // -----------------------------------------------------------------------------
@@ -119,6 +120,8 @@ export function fromCore (raw) {
 }
 
 function envelope ({ eventId, platformVersion, toolId, toolVersion, asset, type, category, severity, data, metadata, correlationId, causationId }) {
+  const org = organization();
+  if (!org || (metadata?.organization_id !== undefined && metadata.organization_id !== org)) throw new Error('Unverified event organization');
   const cleaned = cleanAsset(asset);
   if (!cleaned.asset_id) {
     throw new Error('IES: asset.asset_id is required by the core and could not be resolved');
@@ -135,7 +138,7 @@ function envelope ({ eventId, platformVersion, toolId, toolVersion, asset, type,
     asset: cleaned,
     event,
     data: data || {},
-    metadata: metadata || {},
+    metadata: { ...metadata, organization_id: org },
     correlation_id: correlationId || eventId,
     causation_id: causationId ?? null
   };
@@ -146,6 +149,7 @@ function envelope ({ eventId, platformVersion, toolId, toolVersion, asset, type,
  * platform_version and correlation; causation points at the parent.
  */
 export function buildChild ({ parent, toolId, toolVersion, type, category, severity, data, metadata }) {
+  if (!organization() || parent.metadata?.organization_id !== organization()) throw new Error('Parent organization mismatch');
   const eventId = deterministicEventId(toolId, parent.eventId, type);
   return envelope({
     eventId,
@@ -169,7 +173,7 @@ export function buildChild ({ parent, toolId, toolVersion, type, category, sever
  * "publish" is a duplicate, not a second event.
  */
 export function buildRoot ({ seed, toolId, toolVersion, asset, type, category, severity, data, metadata }) {
-  const eventId = deterministicEventId(toolId, `root:${seed}`, type);
+  const eventId = deterministicEventId(toolId, `root:${organization()}:${seed}`, type);
   return envelope({
     eventId,
     platformVersion: '1.0',

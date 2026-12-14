@@ -1,3 +1,4 @@
+import {consumeInput, organizationAccess, authorization} from './helpers/organization.js';
 // test/criteria.test.js — editable MSA acceptance criteria: validation, the
 // confirmation gate, concurrency, history, and that history is never re-judged.
 import { test, before, after } from 'node:test';
@@ -16,7 +17,7 @@ const { verdictFor, analyzeGageRR } = await import('../src/domain/gage-rr.js');
 const { priorityOf, summarize } = await import('../src/domain/priority.js');
 
 const quiet = { info () {}, warn () {}, error () {} };
-const H = { 'x-api-key': 'tool-test-key', 'content-type': 'application/json' };
+const H = { 'x-api-key': 'tool-test-key', authorization, 'content-type': 'application/json' };
 
 const obs = (rows) => rows.map(([partId, operatorId, trial, value]) => ({ partId, operatorId, trial, value }));
 // Tight gauge: %GRR 1.20, ndc 117 (hand-computed in gage-rr.test.js).
@@ -31,8 +32,8 @@ before(async () => {
   const core = createCoreClient({ baseUrl: 'http://127.0.0.1:9/api/v1', apiKey: 'k' });
   const publisher = createPublisher({ core, mode: 'shadow', log: quiet });
   const domain = createMsaTool({ store, publisher, log: quiet });
-  const poller = createPoller({ toolId: TOOL.id, consumes: TOOL.consumes, core, store, processEvent: domain.processEvent, log: quiet });
-  const app = createApp({ tool: TOOL, config: {}, core, store, poller, publisher, registerRoutes: domain.registerRoutes, log: quiet });
+  const poller = createPoller({ consumeInput, toolId: TOOL.id, consumes: TOOL.consumes, core, store, processEvent: domain.processEvent, log: quiet });
+  const app = createApp({ organizationAccess, tool: TOOL, config: {}, core, store, poller, publisher, registerRoutes: domain.registerRoutes, log: quiet });
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${server.address().port}`;
 });

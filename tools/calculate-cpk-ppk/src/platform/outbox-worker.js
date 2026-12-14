@@ -1,3 +1,4 @@
+import { activeOrganizations, organization, withOrganization } from './tenant.js';
 import { digest } from './reliability.js';
 import { randomUUID } from 'node:crypto';
 
@@ -42,14 +43,25 @@ export function createOutboxWorker ({ store, toolId, core, mode = 'shadow', dest
         WHERE tool=$1 AND id=$2 AND doc #>> '{publish,eventId}'=$3`,
         [toolId,row.study_id,row.event_id,state==='delivered'?(outcome==='duplicate'?'duplicate':'published'):state,seq==null?null:String(seq)]);
       if (state==='blocked_auth') await client.query(`INSERT INTO public.delivery_gates(tool,destination,state,reason)
-        VALUES($1,$2,'open','authorization_failed') ON CONFLICT(tool,destination) DO UPDATE SET state='open',reason='authorization_failed',updated_at=now()`,[toolId,destinationId]);
+        VALUES($1,$2,'open','authorization_failed') ON CONFLICT(organization_id,tool,destination) DO UPDATE SET state='open',reason='authorization_failed',updated_at=now()`,[toolId,destinationId]);
       return true;
     });
   }
   async function tick () {
+    if (mode !== 'live' || !core.configured) return false;
+    if (!organization()) {
+      let delivered = false;
+      for (const org of await activeOrganizations()) {
+        if (await withOrganization(org,tick)) delivered = true;
+      }
+      return delivered;
+    }
     const row = await claim();
     if (!row) return false;
     try {
+      if (JSON.parse(row.envelope_text)?.metadata?.organization_id !== organization()) {
+        throw Object.assign(new Error('Envelope organization mismatch'), {kind:'invalid'});
+      }
       const result = await core.publishText(row.envelope_text);
       if (await finish(row,{ state:'delivered',outcome:result.outcome,httpStatus:result.status,seq:result.seq })) status.delivered++;
       status.lastError = null;

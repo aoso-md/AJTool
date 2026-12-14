@@ -1,3 +1,4 @@
+import { issuer as tenantIssuer, tokenOptions, validOrg, verifyToken } from '../tenant.js';
 // plantillas/integracion/sso/auth-gateway.js
 // -----------------------------------------------------------------------------
 // COPIA ESTE ARCHIVO TAL CUAL. No necesita ajustes.
@@ -38,7 +39,7 @@ const LEGACY_HANDSHAKE_PATH = '/auth';
 // fallaria su healthcheck y quedaria en reinicio perpetuo. En vez de eso arranca,
 // sirve /health, y los logins fallan hasta que el discovery funcione: degradacion,
 // no caida.
-export function createAuthGateway (config, { discoverProvider = oidc.discovery, log = console } = {}) {
+export function createAuthGateway (config, { discoverProvider = oidc.discovery, verifyOrganizationToken = verifyToken, log = console } = {}) {
   let discovered = null;
 
   async function discover () {
@@ -60,6 +61,10 @@ export function createAuthGateway (config, { discoverProvider = oidc.discovery, 
   }
 
   async function startLogin (req, res, returnTo) {
+    const org = req.query?.organization_id;
+    if (org !== undefined && !validOrg(org)) return res.status(400).type('html').send('<a href="https://orcalabs.mx">Selecciona tu organización en ORCA</a>');
+    const access = org ? tokenOptions() : null;
+    if (org && String(config.issuer).replace(/\/$/,'') !== tenantIssuer) throw new Error('Unexpected issuer');
     const asConfig = await discover();
     const codeVerifier = oidc.randomPKCECodeVerifier();
     const codeChallenge = await oidc.calculatePKCECodeChallenge(codeVerifier);
@@ -71,13 +76,14 @@ export function createAuthGateway (config, { discoverProvider = oidc.discovery, 
     // login que empezo en otra. Sin esto, escalar a 2 instancias rompe el login de
     // forma intermitente, que es de los bugs mas dificiles de diagnosticar.
     const handshake = signValue(
-      { codeVerifier, state, nonce, returnTo, exp: nowSeconds() + HANDSHAKE_TTL_SECONDS },
+      { codeVerifier, state, nonce, returnTo, org, exp: nowSeconds() + HANDSHAKE_TTL_SECONDS },
       config.sessionSecret
     );
 
     const authorizationUrl = oidc.buildAuthorizationUrl(asConfig, {
       redirect_uri: config.redirectUri,
-      scope: config.scopes,
+      scope: access ? [...new Set((config.scopes + ' offline_access urn:logto:scope:organizations ' + access.read + ' ' + access.write).split(' '))].join(' ') : config.scopes,
+      ...(access && {resource:access.audience}),
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',
       state,
@@ -121,12 +127,23 @@ export function createAuthGateway (config, { discoverProvider = oidc.discovery, 
     if (!claims?.sub) throw new Error('el ID token no trae claim `sub`');
 
     const roles = mapRoles(extractIdpRoles(claims, config.rolesClaim), config.roleMappings);
+    let tenant;
+    if (handshake.org) {
+      if (!tokens.refresh_token) throw new Error('Missing Logto refresh grant');
+      const access = tokenOptions();
+      const grant = await oidc.refreshTokenGrant(asConfig, tokens.refresh_token, {
+        resource:access.audience, organization_id:handshake.org
+      });
+      tenant = await verifyOrganizationToken(grant.access_token, access);
+    }
+    if (tenant && (tenant.org !== handshake.org || tenant.sub !== claims.sub)) throw new Error('Organization grant mismatch');
     const session = {
+      tenant,
       sub: claims.sub,
       name: displayName(claims, claims.sub),
       email: typeof claims.email === 'string' ? claims.email : undefined,
       roles,
-      exp: nowSeconds() + config.sessionTtlSeconds
+      exp: Math.min(tenant?.exp ?? Infinity, nowSeconds() + config.sessionTtlSeconds)
     };
 
     res.setHeader('set-cookie', [
@@ -172,7 +189,10 @@ export function createAuthGateway (config, { discoverProvider = oidc.discovery, 
     // sobreviven al viaje redondo: quien abre un enlace a /ncs/NC-7 desde un correo
     // aterriza en /ncs/NC-7, no en la portada.
     challenge (req, res) {
-      redirect(res, `/auth/login?return_to=${encodeURIComponent(req.originalUrl || '/')}`);
+      const org = req.query?.organization_id;
+      const query = new URLSearchParams({return_to:req.originalUrl || '/'});
+      if (validOrg(org)) query.set('organization_id',org);
+      redirect(res, '/auth/login?' + query);
     },
 
     async handleRoute (req, res, action) {

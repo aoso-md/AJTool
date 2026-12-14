@@ -1,3 +1,4 @@
+import {consumeInput} from './helpers/organization.js';
 // test/tool.test.js — calculate_cpk_ppk end to end against a fake ORCA core:
 // subscription in, spec cache, CAPABILITY_BELOW_TARGET out, as the real
 // platform chain does it (rule-pkg-006 -> this tool -> rule-qual-005).
@@ -30,7 +31,7 @@ async function setup ({ mode = 'live' } = {}) {
   const client = createCoreClient({ baseUrl: core.url, apiKey: core.key });
   const publisher = createPublisher({ core: client, mode, log: quiet });
   const tool = createCapabilityTool({ store, core: client, publisher, log: quiet });
-  const poller = createPoller({
+  const poller = createPoller({ consumeInput,
     toolId: TOOL.id, consumes: TOOL.consumes, core: client, store,
     processEvent: tool.processEvent, beforeTick: tool.beforeTick, log: quiet
   });
@@ -201,7 +202,7 @@ test('replays never duplicate: lost cursor AND lost database still yield one eve
     await store2.setCursor(`subscription:${TOOL.id}`, 0);
     const client = createCoreClient({ baseUrl: core.url, apiKey: core.key });
     const tool2 = createCapabilityTool({ store: store2, core: client, publisher: createPublisher({ core: client, mode: 'live', log: quiet }), log: quiet });
-    const poller2 = createPoller({ toolId: TOOL.id, consumes: TOOL.consumes, core: client, store: store2, processEvent: tool2.processEvent, beforeTick: tool2.beforeTick, log: quiet });
+    const poller2 = createPoller({ consumeInput, toolId: TOOL.id, consumes: TOOL.consumes, core: client, store: store2, processEvent: tool2.processEvent, beforeTick: tool2.beforeTick, log: quiet });
     await poller2.tick();
 
     assert.equal(core.published('CAPABILITY_BELOW_TARGET').length, 1, 'deterministic event_id: the core discards the repeat');

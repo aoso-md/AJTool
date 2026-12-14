@@ -37,6 +37,7 @@ export function verifySession (value, secret, nowSeconds) {
   if (payload.exp <= nowSeconds) return undefined;
   return {
     sub: payload.sub,
+    tenant: payload.tenant,
     name: typeof payload.name === 'string' ? payload.name : payload.sub,
     email: typeof payload.email === 'string' ? payload.email : undefined,
     roles: payload.roles.filter((role) => typeof role === 'string'),

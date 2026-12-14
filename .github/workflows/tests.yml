@@ -36,3 +36,19 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm run build
+
+  tenant-acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: |
+          for tool in calculate-cpk-ppk run-msa-analysis; do
+            (cd tools/$tool && pnpm install --frozen-lockfile)
+          done
+          export PG_BIN=/usr/lib/postgresql/17/bin
+          test -x "$PG_BIN/initdb"
+          node --test db/test/organization-auth.mjs db/test/organization-isolation.mjs

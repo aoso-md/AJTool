@@ -99,7 +99,7 @@ export function requireCaller (req, res, next) {
  */
 export function requireBrowserSession (req, res, next) {
   if (!authEnabled) return next();
-  if (req.caller?.kind === 'user') return next();
+  if (req.caller?.kind === 'user' && (!req.query?.organization_id || req.query.organization_id === req.caller.session?.tenant?.org)) return next();
   return gateway.challenge(req, res);
 }
 

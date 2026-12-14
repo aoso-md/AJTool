@@ -1,3 +1,4 @@
+import {consumeInput} from './helpers/organization.js';
 // test/ensayo-integral.test.js — Verificación de Escenario 2 del Ensayo Integral IsoTools v1.1
 // Documento de referencia: PR-ORCA-ENS-001 (Versión 1.1, 21 de octubre de 2026)
 // Escenario 2: Alta de artículo en ERP -> Ciclo de Calidad Completo (Cláusulas ISO: 7.5, 8.5.1, 9.1.3, 8.7, 10.2)
@@ -81,7 +82,7 @@ async function setupCpk () {
   const client = createCoreClient({ baseUrl: core.url, apiKey: core.key });
   const publisher = createPublisher({ core: client, mode: 'live', log: quiet });
   const tool = createCapabilityTool({ store, core: client, publisher, log: quiet });
-  const poller = createPoller({
+  const poller = createPoller({ consumeInput,
     toolId: TOOL.id, consumes: TOOL.consumes, core: client, store,
     processEvent: tool.processEvent, beforeTick: tool.beforeTick, log: quiet
   });

@@ -3,6 +3,7 @@
 export const MIGRATIONS = Object.freeze({
   '001': '5c5f8eed8ade4a6c6438bcf84f47d85d1da96a6cb5748f87638614c706331ccb',
   '002': 'ded1fdb5fee5bd1cae54d6f2cf63653a8f341df39a05c38918cce896e7a37f3e',
+  '004': '0f287a1ca0b649b78376a327bb4328d9a25fbecf9846495a90595a1db812d655',
   '003': '1a1ae565e6122c3c9b901fbb4ae9e63fc95f79f12711cf5dbb506c887f0d52e7'
 });
 
@@ -29,7 +30,7 @@ export async function validateRuntime (pool) {
             AND has_schema_privilege(n.oid,'USAGE')
             AND NOT (n.nspname='public' AND c.relname IN
               ('studies','consumer_cursors','spec_cache','settings','settings_history','schema_migrations','settings_history_id_seq',
-               'runtime_identity','event_inbox','event_rejections','event_outbox','outbox_attempts','manual_commands','delivery_gates',
+               'tenant_quarantine','runtime_identity','event_inbox','event_rejections','event_outbox','outbox_attempts','manual_commands','delivery_gates',
                'event_rejections_rejection_id_seq','event_outbox_outbox_id_seq','outbox_attempts_id_seq'))
             AND CASE WHEN c.relkind IN ('r','p','v','m','f') THEN
               has_table_privilege(c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
@@ -44,11 +45,12 @@ export async function validateRuntime (pool) {
     // The function is SECURITY INVOKER, owned by the migrator, with a pinned path.
     await client.query('SELECT public.ajtool_validate_schema()');
     const versions = (await client.query('SELECT version,checksum FROM public.schema_migrations ORDER BY version')).rows;
-    if (versions.length!==3 || versions.some((r) => MIGRATIONS[r.version]!==r.checksum)) {
+    if (versions.length!==4 || versions.some((r) => MIGRATIONS[r.version]!==r.checksum)) {
       throw new Error('Migration version/checksum mismatch');
     }
     const privileges = await client.query(`
       WITH expected(table_name,privileges) AS (VALUES
+        ('tenant_quarantine',ARRAY['INSERT']),
         ('studies',ARRAY['SELECT','INSERT','UPDATE']),
         ('consumer_cursors',ARRAY['SELECT','INSERT','UPDATE']),
         ('spec_cache',ARRAY['SELECT','INSERT','UPDATE']),

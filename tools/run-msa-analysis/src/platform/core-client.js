@@ -54,6 +54,13 @@ function parseRetryAfter (header) {
 export function createCoreClient ({ baseUrl, apiKey, fetchImpl = globalThis.fetch, timeoutMs = 10_000 }) {
   const base = normalizeBaseUrl(baseUrl);
   const configured = Boolean(base && apiKey);
+  const receipts = new WeakMap();
+  function attest(events) {
+    for (const row of events) {
+      if (row && typeof row === 'object') receipts.set(row, JSON.stringify(row));
+    }
+    return events;
+  }
 
   async function request (method, path, { query, body, bodyText } = {}) {
     if (!configured) {
@@ -69,6 +76,7 @@ export function createCoreClient ({ baseUrl, apiKey, fetchImpl = globalThis.fetc
     try {
       response = await fetchImpl(url, {
         method,
+        redirect: 'error',
         headers: {
           'x-api-key': apiKey,
           accept: 'application/json',
@@ -120,6 +128,7 @@ export function createCoreClient ({ baseUrl, apiKey, fetchImpl = globalThis.fetc
   return {
     configured,
     baseUrl: base,
+    isSubscriptionReceipt: row => Boolean(row && receipts.has(row) && receipts.get(row) === JSON.stringify(row)),
 
     /** Highest `seq` among these types, or null if none exist yet. Cold start. */
     async latestMaxSeq (types) {
@@ -137,7 +146,7 @@ export function createCoreClient ({ baseUrl, apiKey, fetchImpl = globalThis.fetc
         query: { since_seq: sinceSeq, limit }
       });
       if (!Array.isArray(body?.events)) throw new CoreError('Missing event page', { kind: 'protocol' });
-      return { events: body.events, nextSeq: body.next_seq ?? null };
+      return { events: attest(body.events), nextSeq: body.next_seq ?? null };
     },
 
     /** Keyset query by type, for reference data outside our subscription. */
@@ -146,7 +155,7 @@ export function createCoreClient ({ baseUrl, apiKey, fetchImpl = globalThis.fetc
         query: { since_seq: sinceSeq, type: types, limit }
       });
       if (!Array.isArray(body?.events)) throw new CoreError('Missing event page', { kind: 'protocol' });
-      return { events: body.events, nextSeq: body.next_seq ?? null };
+      return { events: attest(body.events), nextSeq: body.next_seq ?? null };
     },
 
     async publishText (envelopeText) {

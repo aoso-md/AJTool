@@ -1,3 +1,4 @@
+import { scopedPool } from './tenant-pool.js';
 import { databaseTransport } from './postgres-transport.js';
 import { retryTransaction, digest } from './reliability.js';
 // src/platform/store.js
@@ -145,7 +146,7 @@ function createMemoryStore () {
       return best ? { ...best } : null;
     },
 
-    async setRuntimeIdentity ({ tool, environment = 'production', publishMode = 'shadow', schemaVersion = '003', instanceId = null }) {
+    async setRuntimeIdentity ({ tool, environment = 'production', publishMode = 'shadow', schemaVersion = '004', instanceId = null }) {
       identities.set(tool, {
         tool,
         environment,
@@ -521,7 +522,7 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
     if (!state.required) return null;
     await ensureAvailable();
     try {
-      const result = await fn(pool);
+      const result = await fn(scopedPool(pool));
       return result === undefined ? true : result;
     } catch (error) {
       if (error?.isApplicationError) {
@@ -541,6 +542,18 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
 
   return {
     transactional: state.required,
+    async quarantineInput(cursor, hash, reason) {
+      return this.executeTransaction(async client => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['cursor:' + cursor.name]);
+        const current = (await client.query('SELECT seq::text FROM public.consumer_cursors WHERE name=$1 FOR UPDATE',[cursor.name])).rows[0];
+        if ((current?.seq ?? null) !== cursor.expectedSeq) return {ok:false,status:'stale_cursor'};
+        await client.query('INSERT INTO public.tenant_quarantine (consumer,source_seq,receipt_hash,reason) VALUES ($1,$2,$3,$4)',
+          [cursor.name,cursor.targetSeq,hash,reason]);
+        await client.query('INSERT INTO public.consumer_cursors(name,seq) VALUES ($1,$2) ON CONFLICT(name) DO UPDATE SET seq=excluded.seq,updated_at=now()',
+          [cursor.name,cursor.targetSeq]);
+        return {ok:true,status:'quarantined'};
+      });
+    },
     memoryCheckpoint: state.required ? undefined : () => memory.memoryCheckpoint(),
     async withPollerLock (name, run) {
       if (!state.required) return run();
@@ -571,13 +584,13 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
         );
         if (prior.present) refuse('Subscription inbox already contains receipts');
         await client.query(
-          "INSERT INTO public.runtime_identity(tool,environment,publish_mode,schema_version) VALUES ($1,$2,'shadow','003') ON CONFLICT(tool) DO NOTHING",
+          "INSERT INTO public.runtime_identity(tool,environment,publish_mode,schema_version) VALUES ($1,$2,'shadow','004') ON CONFLICT(tool) DO NOTHING",
           [tool, environment]
         );
         const { rows: [identity] } = await client.query(
           'SELECT environment,publish_mode,schema_version FROM public.runtime_identity WHERE tool=$1 FOR SHARE', [tool]
         );
-        if (identity.publish_mode !== 'shadow' || identity.environment !== environment || identity.schema_version !== '003') {
+        if (identity.publish_mode !== 'shadow' || identity.environment !== environment || identity.schema_version !== '004') {
           refuse('Replay requires a matching shadow runtime identity');
         }
         if (!cursor) await client.query('INSERT INTO public.consumer_cursors(name,seq) VALUES ($1,0)', [name]);
@@ -618,18 +631,18 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
            SET status = EXCLUDED.status, updated_at = EXCLUDED.updated_at, doc = EXCLUDED.doc`,
         [study.id, study.tool, study.status, study.inputEventId || null, study.createdAt, study.updatedAt, JSON.stringify(study)]
       ));
-      await memory.saveStudy(study);
+      if (!state.required) await memory.saveStudy(study);
     },
 
     async getStudy (id) {
-      const rows = await pg(async (p) => (await p.query('SELECT doc FROM public.studies WHERE id = $1', [id])).rows);
+      const rows = await pg(async (p) => (await p.query(`SELECT doc FROM public.studies WHERE organization_id = nullif(current_setting('ajtool.organization_id', true), '') AND id = $1`, [id])).rows);
       if (rows) return rows[0]?.doc || null;
       return memory.getStudy(id);
     },
 
     async findStudyByInputEvent (tool, eventId) {
       const rows = await pg(async (p) => (await p.query(
-        'SELECT doc FROM public.studies WHERE tool = $1 AND input_event_id = $2 LIMIT 1', [tool, eventId]
+        `SELECT doc FROM public.studies WHERE organization_id = nullif(current_setting('ajtool.organization_id', true), '') AND tool = $1 AND input_event_id = $2 LIMIT 1`, [tool, eventId]
       )).rows);
       if (rows) return rows[0]?.doc || null;
       return memory.findStudyByInputEvent(tool, eventId);
@@ -637,7 +650,7 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
 
     async listStudies (tool, limit = 50) {
       const rows = await pg(async (p) => (await p.query(
-        'SELECT doc FROM public.studies WHERE tool = $1 ORDER BY created_at DESC LIMIT $2', [tool, limit]
+        `SELECT doc FROM public.studies WHERE organization_id = nullif(current_setting('ajtool.organization_id', true), '') AND tool = $1 ORDER BY created_at DESC LIMIT $2`, [tool, limit]
       )).rows);
       if (rows) return rows.map((r) => r.doc);
       return memory.listStudies(tool, limit);
@@ -674,20 +687,20 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
          ON CONFLICT (name) DO UPDATE SET seq = EXCLUDED.seq, updated_at = now()`,
         [name, seq]
       ));
-      await memory.setCursor(name, seq);
+      if (!state.required) await memory.setCursor(name, seq);
     },
 
     async upsertSpec (spec) {
       await pg((p) => p.query(
         `INSERT INTO public.spec_cache (part_id, characteristic_id, usl, lsl, version, source_event_id, source_seq, updated_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7, now())
-         ON CONFLICT (part_id, characteristic_id) DO UPDATE
+         ON CONFLICT (organization_id, part_id, characteristic_id) DO UPDATE
            SET usl = EXCLUDED.usl, lsl = EXCLUDED.lsl, version = EXCLUDED.version,
                source_event_id = EXCLUDED.source_event_id, source_seq = EXCLUDED.source_seq, updated_at = now()
            WHERE spec_cache.source_seq IS NULL OR EXCLUDED.source_seq >= spec_cache.source_seq`,
         [spec.partId || '', spec.characteristicId, spec.usl, spec.lsl, spec.version ?? null, spec.sourceEventId ?? null, spec.sourceSeq ?? null]
       ));
-      await memory.upsertSpec(spec);
+      if (!state.required) await memory.upsertSpec(spec);
     },
 
     async listSpecs () {
@@ -756,7 +769,7 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
           const upsert = await client.query(
             `INSERT INTO public.settings (key, doc, version, updated_at, updated_by, reason)
              VALUES ($1,$2,$3,$4,$5,$6)
-             ON CONFLICT (key) DO UPDATE
+             ON CONFLICT (organization_id, key) DO UPDATE
                SET doc = EXCLUDED.doc, version = EXCLUDED.version, updated_at = EXCLUDED.updated_at,
                    updated_by = EXCLUDED.updated_by, reason = EXCLUDED.reason
              WHERE settings.version = $7`,
@@ -784,7 +797,7 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
       });
 
       if (written && written.conflict) return { ok: false, conflict: true, current: await this.getSettings(key) };
-      await memory.saveSettings(record);
+      if (!state.required) await memory.saveSettings(record);
       return { ok: true, record, durable: Boolean(written) };
     },
 
@@ -807,7 +820,7 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
     },
 
     // ── Transactional Inbox / Outbox API (Stage 2) ────────────────────────────
-    async setRuntimeIdentity ({ tool, environment = 'production', publishMode = 'shadow', schemaVersion = '003', instanceId = null }) {
+    async setRuntimeIdentity ({ tool, environment = 'production', publishMode = 'shadow', schemaVersion = '004', instanceId = null }) {
       await pg((p) => p.query(`
         INSERT INTO public.runtime_identity (tool, environment, publish_mode, schema_version, instance_id, updated_at)
         VALUES ($1, $2, $3, $4, $5, now())
@@ -818,16 +831,16 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
               instance_id = EXCLUDED.instance_id,
               updated_at = now()
       `, [tool, environment, publishMode, schemaVersion, instanceId]));
-      await memory.setRuntimeIdentity({ tool, environment, publishMode, schemaVersion, instanceId });
+      if (!state.required) await memory.setRuntimeIdentity({ tool, environment, publishMode, schemaVersion, instanceId });
     },
 
     async ensureRuntimeIdentity ({ tool, environment = 'production', publishMode = 'shadow' }) {
       if (!state.required) return;
       await pg(async (p) => {
         await p.query(`INSERT INTO public.runtime_identity(tool,environment,publish_mode,schema_version)
-          VALUES ($1,$2,$3,'003') ON CONFLICT(tool) DO NOTHING`, [tool,environment,publishMode]);
+          VALUES ($1,$2,$3,'004') ON CONFLICT(tool) DO NOTHING`, [tool,environment,publishMode]);
         const r = (await p.query('SELECT * FROM public.runtime_identity WHERE tool=$1',[tool])).rows[0];
-        if (r.publish_mode !== publishMode || r.environment !== environment || r.schema_version !== '003') {
+        if (r.publish_mode !== publishMode || r.environment !== environment || r.schema_version !== '004') {
           throw Object.assign(new Error('Runtime identity mismatch: explicit reviewed transition required'), { code: 'runtime_identity_mismatch', isApplicationError: true });
         }
       });
@@ -1143,7 +1156,7 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
               `, [study.id, study.tool, study.status, study.inputEventId || null, study.createdAt, study.updatedAt, JSON.stringify(study)]);
             },
             async getStudy (id) {
-              const res = await client.query('SELECT doc FROM public.studies WHERE id = $1', [id]);
+              const res = await client.query(`SELECT doc FROM public.studies WHERE organization_id = nullif(current_setting('ajtool.organization_id', true), '') AND id = $1`, [id]);
               return res.rows[0]?.doc || null;
             },
             async findSpec (partId, characteristicId, opts = {}) {
@@ -1153,7 +1166,7 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
               await client.query(`
                 INSERT INTO public.spec_cache (part_id, characteristic_id, usl, lsl, version, source_event_id, source_seq, updated_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, now())
-                ON CONFLICT (part_id, characteristic_id) DO UPDATE
+                ON CONFLICT (organization_id, part_id, characteristic_id) DO UPDATE
                   SET usl = EXCLUDED.usl, lsl = EXCLUDED.lsl, version = EXCLUDED.version,
                       source_event_id = EXCLUDED.source_event_id, source_seq = EXCLUDED.source_seq, updated_at = now()
                   WHERE spec_cache.source_seq IS NULL OR EXCLUDED.source_seq >= spec_cache.source_seq
@@ -1279,22 +1292,6 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
         }
       }));
 
-      // 10. Update memory mirrors after confirmed commit
-      if (txResult && txResult.ok && txResult.status === 'committed') {
-        if (txResult.stagedStudies) {
-          for (const s of txResult.stagedStudies) {
-            await memory.saveStudy(s);
-          }
-        }
-        if (cursor?.name && cursor.targetSeq != null) {
-          await memory.setCursor(cursor.name, cursor.targetSeq);
-        }
-      } else if (txResult && txResult.ok && txResult.status === 'replay') {
-        if (cursor?.name && cursor.targetSeq != null) {
-          await memory.setCursor(cursor.name, cursor.targetSeq);
-        }
-      }
-
       return txResult;
     },
 
@@ -1354,7 +1351,7 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
             dbPublishMode,
             async findSpec (partId, characteristicId, opts = {}) { return findSpecInClient(client, partId, characteristicId, opts); },
             async getStudyForUpdate (id) {
-              const res = await client.query('SELECT doc FROM public.studies WHERE id = $1 FOR UPDATE', [id]);
+              const res = await client.query(`SELECT doc FROM public.studies WHERE organization_id = nullif(current_setting('ajtool.organization_id', true), '') AND id = $1 FOR UPDATE`, [id]);
               return res.rows[0]?.doc || null;
             },
             async saveStudy (study) {
@@ -1437,12 +1434,6 @@ export async function createStore ({ databaseUrl, databaseRequired = Boolean(dat
           client.release(clientFailure?.isApplicationError ? undefined : clientFailure);
         }
       }));
-
-      if (txResult && txResult.ok && txResult.status === 'committed' && txResult.stagedStudies) {
-        for (const s of txResult.stagedStudies) {
-          await memory.saveStudy(s);
-        }
-      }
 
       return txResult;
     },

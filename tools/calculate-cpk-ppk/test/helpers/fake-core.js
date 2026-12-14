@@ -229,7 +229,7 @@ export function producedEvent ({ type, data, asset = { asset_id: 'LINE-2-ST-4', 
     asset,
     event: { type, category: 'quality', severity: 'low' },
     data,
-    metadata: { shift: 'A' },
+    metadata: { shift: 'A', organization_id:'synthetic-quality' },
     correlation_id: correlationId || eventId,
     causation_id: null
   };

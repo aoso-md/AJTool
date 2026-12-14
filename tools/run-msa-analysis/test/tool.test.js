@@ -1,3 +1,4 @@
+import {consumeInput, organizationAccess, authorization} from './helpers/organization.js';
 // test/tool.test.js — run_msa_analysis end to end against a fake ORCA core:
 // gauge registered (rule-pkg-004) -> pending study -> a person captures the
 // readings -> MSA_VALIDATED published as a child of the registration.
@@ -44,12 +45,12 @@ async function setup () {
   const client = createCoreClient({ baseUrl: core.url, apiKey: core.key });
   const publisher = createPublisher({ core: client, mode: 'live', log: quiet });
   const domain = createMsaTool({ store, publisher, log: quiet });
-  const poller = createPoller({ toolId: TOOL.id, consumes: TOOL.consumes, core: client, store, processEvent: domain.processEvent, beforeTick: domain.beforeTick, log: quiet });
-  const app = createApp({ tool: TOOL, config: {}, core: client, store, poller, publisher, registerRoutes: domain.registerRoutes, log: quiet });
+  const poller = createPoller({ consumeInput, toolId: TOOL.id, consumes: TOOL.consumes, core: client, store, processEvent: domain.processEvent, beforeTick: domain.beforeTick, log: quiet });
+  const app = createApp({ organizationAccess, tool: TOOL, config: {}, core: client, store, poller, publisher, registerRoutes: domain.registerRoutes, log: quiet });
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const post = async (p, body) => {
-    const res = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch(base + p, { method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return { status: res.status, body: await res.json() };
   };
   const close = async () => { await new Promise((r) => server.close(r)); await core.close(); };
@@ -80,7 +81,7 @@ test('registration -> pending study -> capture -> MSA_VALIDATED chained to the r
     const captured = await post(`/api/studies/${pending[0].id}/capture`, { studyType: 'gage_rr', observations: TIGHT });
     assert.equal(captured.status, 200);
     assert.equal(captured.body.study.verdict, 'acceptable');
-    assert.equal(captured.body.study.actor.ref, 'local-dev', 'actor comes from the session, not the body');
+    assert.equal(captured.body.study.actor.ref, 'quality-fixture', 'actor comes from the session, not the body');
 
     assert.deepEqual(core.rejected, []);
     const [e] = core.published('MSA_VALIDATED');
@@ -95,7 +96,8 @@ test('registration -> pending study -> capture -> MSA_VALIDATED chained to the r
     for (const field of ['gageRRPercent', 'repeatability', 'reproducibility', 'ndc']) {
       assert.equal(typeof e.data[field], 'number', `contract field ${field}`);
     }
-    assert.equal(e.metadata.operator_id, 'local-dev');
+    assert.equal(e.metadata.operator_id, undefined, 'a machine capture does not identify a human operator');
+    assert.equal(e.metadata.organization_id, 'synthetic-quality');
 
     const again = await post(`/api/studies/${pending[0].id}/capture`, { observations: TIGHT });
     assert.equal(again.status, 409, 'a study is captured once');
