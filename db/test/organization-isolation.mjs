@@ -1,3 +1,4 @@
+import {rehearseTransition} from './transition-rehearsal.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, unlinkSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -49,6 +50,7 @@ test('004, restricted runtime, tenant CRUD, authenticated event processing and p
     await owner.query("SELECT set_config('ajtool.runtime_role','fixture_runtime',false)");
     await owner.query('REVOKE CREATE, TEMPORARY'+grants);
     await owner.query("INSERT INTO studies VALUES ('legacy','calculate_cpk_ppk','pending',null,now(),now(),'{}')");
+    await rehearseTransition({owner,url,pg,file,t});
     await owner.query('BEGIN');
     await owner.query(file('migrations/004-organization-isolation.sql'));
     await owner.query('SELECT public.ajtool_validate_schema()');
@@ -132,6 +134,21 @@ test('004, restricted runtime, tenant CRUD, authenticated event processing and p
       const study=await runAs(A,()=>msaStore.findStudyByInputEvent('run_msa_analysis',event.eventId));
       assert.equal(study.status,'completed');
       assert.equal(await runAs(B,()=>msaStore.getStudy(study.id)),null);
+      const missingId=randomUUID();
+      const missing=await receive({event_id:missingId,seq:4,module_id:'manage_device_registry',
+        event_type:'NEW_DEVICE_REGISTERED',asset_id:'synthetic',metadata:{},data:{operation:'register',gaugeId:'synthetic'}},normalize);
+      const rejected={core,store:msaStore,event:missing,cursor:{name:'fixture-msa',expectedSeq:'3',targetSeq:'4'},
+        entitled:async()=>assert.fail('unowned input reached subscription lookup'),
+        process:()=>assert.fail('unowned MDR reached MSA domain')};
+      assert.equal((await msaConsume(rejected)).status,'quarantined');
+      assert.equal(await msaStore.getCursor('fixture-msa'),4);
+      assert.equal((await msaConsume(rejected)).status,'stale_cursor');
+      const receipts=await owner.query("SELECT reason FROM tenant_quarantine WHERE consumer=$1 AND source_seq=$2",['fixture-msa',4]);
+      assert.deepEqual(receipts.rows,[{reason:'missing_event_identity_or_organization'}]);
+      assert.equal((await owner.query('SELECT count(*) FROM studies WHERE input_event_id=$1',[missingId])).rows[0].count,'0');
+      assert.equal((await owner.query('SELECT count(*) FROM event_outbox WHERE tool=$1',['run_msa_analysis'])).rows[0].count,'1');
+      t.diagnostic('MSA: one quarantine receipt; cursor 3 to 4; stale replay; zero new studies or output events.');
+
     } finally { await msaStore.close(); }
     const outputs=(await owner.query('SELECT organization_id,state,envelope_text FROM event_outbox ORDER BY tool')).rows;
     assert.deepEqual(outputs.map(row=>JSON.parse(row.envelope_text).event.type),['CAPABILITY_BELOW_TARGET','MSA_VALIDATED']);
@@ -142,7 +159,7 @@ test('004, restricted runtime, tenant CRUD, authenticated event processing and p
     const quarantine=await consumeOwned({core,store,event:await receive({...raw,seq:2,metadata:{}}),cursor:{...cursor,expectedSeq:'1',targetSeq:'2'},process:()=>assert.fail('invalid input reached domain')});
     assert.equal(quarantine.status,'quarantined');
     assert.equal(await store.getCursor('fixture-input'),2);
-    assert.equal((await owner.query('SELECT count(*) FROM tenant_quarantine')).rows[0].count,'1');
+    assert.equal((await owner.query("SELECT count(*) FROM tenant_quarantine WHERE consumer='fixture-input'")).rows[0].count,'1');
     assert.equal((await owner.query("SELECT count(*) FROM studies WHERE organization_id IS NULL")).rows[0].count,'1');
   } finally {
     await store?.close();

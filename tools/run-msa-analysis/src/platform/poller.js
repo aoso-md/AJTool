@@ -1,4 +1,4 @@
-import { consumeOwned } from './tenant-input.js';
+import { consumeOwned, requireOwnershipContract } from './tenant-input.js';
 import { compareSequence } from './reliability.js';
 // src/platform/poller.js
 // -----------------------------------------------------------------------------
@@ -85,8 +85,7 @@ export function createPoller ({
 
   async function consume () {
     status.lastPollAt = new Date().toISOString();
-    if (consumeInput === consumeOwned && (!core.configured || core.baseUrl !== 'https://api-events.orcalabs.mx/api/v1'
-        || process.env.ORCA_CORE_OWNERSHIP_CONTRACT !== 'producer-organization-v1')) throw new Error('Core ownership contract unconfirmed');
+    if (consumeInput === consumeOwned) requireOwnershipContract(core);
     if (beforeTick) await beforeTick();
 
     let cursor = await store.getCursor(cursorName);

@@ -43,6 +43,27 @@ export function normalizeBaseUrl (raw) {
   return url;
 }
 
+const officialCore = 'https://api-events.orcalabs.mx/api/v1';
+
+// Independent deployment settings: a transport URL alone never establishes trust.
+export function trustedCoreEndpoint(env = process.env) {
+  if (env.AJTOOL_ENVIRONMENT !== 'staging') return officialCore;
+  const configured = env.ORCA_STAGING_CORE_ENDPOINT;
+  let url;
+  try { url = new URL(configured); } catch { throw new Error('Staging Core endpoint required'); }
+  if (url.protocol !== 'https:' || configured !== url.origin + '/api/v1' || url.origin === new URL(officialCore).origin) {
+    throw new Error('Invalid staging Core endpoint');
+  }
+  return configured;
+}
+
+export function createRuntimeCoreClient(options, env = process.env) {
+  if (options.baseUrl && normalizeBaseUrl(options.baseUrl) !== trustedCoreEndpoint(env)) {
+    throw new Error('Core endpoint does not match deployment authorization');
+  }
+  return createCoreClient(options);
+}
+
 function parseRetryAfter (header) {
   if (!header) return null;
   const seconds = Number(header);

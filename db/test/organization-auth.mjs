@@ -72,6 +72,39 @@ for (const [tool,type] of [['calculate-cpk-ppk','CAPABILITY_BELOW_TARGET'],['run
     assert.equal(observed,org);
     granted=other;assert.equal((await login()).code,502);
   });
+  test(tool+' binds machine transport and authentic receipts to the approved staging endpoint',async t=>{
+    const {createRuntimeCoreClient}=await import(root+'core-client.js');
+    const {consumeOwned}=await import(root+'tenant-input.js');
+    const {fromCore}=await import(root+'ies.js');
+    const trusted='https://staging-core.example.test/api/v1';
+    const env={AJTOOL_ENVIRONMENT:'staging',ORCA_STAGING_CORE_ENDPOINT:trusted};
+    const saved=Object.fromEntries(['AJTOOL_ENVIRONMENT','ORCA_STAGING_CORE_ENDPOINT','ORCA_CORE_OWNERSHIP_CONTRACT'].map(k=>[k,process.env[k]]));
+    t.after(()=>{for(const [k,v] of Object.entries(saved)) {if(v===undefined) delete process.env[k];else process.env[k]=v;}});
+    Object.assign(process.env,env,{ORCA_CORE_OWNERSHIP_CONTRACT:'producer-organization-v1'});
+    let reads=0;
+    const options={baseUrl:trusted,apiKey:'fixture',fetchImpl:async(url,init)=>{
+      reads++;assert.equal(url.origin,new URL(trusted).origin);assert.equal(init.redirect,'error');
+      assert.equal(init.headers['x-api-key'],'fixture');
+      return Response.json({events:[{event_id:'ffffffff-ffff-4fff-8fff-ffffffffffff',seq:1,module_id:'fixture',metadata:{organization_id:org}}]});
+    }};
+    for(const endpoint of ['', 'http://staging-core.example.test/api/v1',trusted+'?x=1',trusted+'#anchor',
+        'https://fixture@staging-core.example.test/api/v1','https://api-events.orcalabs.mx/api/v1']) {
+      assert.throws(()=>createRuntimeCoreClient(options,{...env,ORCA_STAGING_CORE_ENDPOINT:endpoint}));
+    }
+    assert.throws(()=>createRuntimeCoreClient({...options,baseUrl:'https://other.example.test'},env));
+    assert.throws(()=>createRuntimeCoreClient(options,{AJTOOL_ENVIRONMENT:'production',ORCA_STAGING_CORE_ENDPOINT:trusted}));
+    const noKey=createRuntimeCoreClient({...options,apiKey:''},env);
+    await assert.rejects(noKey.subscription(tool,0));assert.equal(reads,0);
+    const core=createRuntimeCoreClient(options,env);
+    const row=(await core.subscription(tool,0)).events[0];
+    const call=event=>consumeOwned({core,event,entitled:async()=>true,process:()=>organization()});
+    assert.equal(await call(fromCore(row)),org);
+    await assert.rejects(call(fromCore({...row})),/Unverified/);
+    const changed=fromCore(row);changed.metadata={organization_id:other};
+    await assert.rejects(call(changed),/Unverified/);
+    delete process.env.ORCA_CORE_OWNERSHIP_CONTRACT;
+    await assert.rejects(call(fromCore(row)),/unconfirmed/);
+  });
   test(tool+' denies missing subscriptions and unavailable central database',async()=>{
     assert.equal((await request(await sign(),{entitled:async()=>false})).body.error,'subscription_required');
     assert.equal((await request(await sign(),{entitled:async()=>{throw Error();}})).status,503);

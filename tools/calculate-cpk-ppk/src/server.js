@@ -12,7 +12,7 @@ import { createOutboxWorker } from './platform/outbox-worker.js';
 // -----------------------------------------------------------------------------
 import { loadConfig } from './platform/config.js';
 import { createStore } from './platform/store.js';
-import { createCoreClient } from './platform/core-client.js';
+import { createRuntimeCoreClient } from './platform/core-client.js';
 import { createPoller, createPublisher } from './platform/poller.js';
 import { createApp, printBanner } from './platform/app.js';
 import { TOOL, createCapabilityTool } from './tool.js';
@@ -25,7 +25,7 @@ const store = await createStore({ databaseUrl: config.databaseUrl, databaseRequi
   process.exit(1);
 });
 await store.ensureRuntimeIdentity({tool:TOOL.id, publishMode:config.publishMode, environment:process.env.AJTOOL_ENVIRONMENT || 'production'});
-const core = createCoreClient({ baseUrl: config.coreUrl, apiKey: config.coreKey });
+const core = createRuntimeCoreClient({ baseUrl: config.coreUrl, apiKey: config.coreKey });
 const publisher = createPublisher({ core, mode: config.publishMode, log });
 const domain = createCapabilityTool({ store, core, publisher, log });
 
