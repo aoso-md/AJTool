@@ -146,6 +146,21 @@ export function createCoreClient ({ baseUrl, apiKey, fetchImpl = globalThis.fetc
     });
   }
 
+  async function publishEnvelope(envelopeText) {
+    const eventId = JSON.parse(envelopeText)?.event_id;
+    if (typeof eventId !== 'string' || !eventId.trim()) {
+      throw new CoreError('Publication requires an event ID', { kind: 'invalid' });
+    }
+    const { status, body } = await request('POST', '/events', { bodyText: envelopeText });
+    const expected = status === 201 ? 'accepted' : status === 200 ? 'duplicate' : null;
+    const seq = body?.seq;
+    const validSeq = Number.isSafeInteger(seq) ? seq > 0 : typeof seq === 'string' && /^[1-9]\d*$/.test(seq);
+    if (!expected || body?.status !== expected || body.event_id !== eventId || !validSeq) {
+      throw new CoreError('Unexpected publication acknowledgement', { status, kind: 'protocol' });
+    }
+    return { status, outcome: expected === 'accepted' ? 'published' : 'duplicate', eventId, seq };
+  }
+
   return {
     configured,
     baseUrl: base,
@@ -179,27 +194,11 @@ export function createCoreClient ({ baseUrl, apiKey, fetchImpl = globalThis.fetc
       return { events: attest(body.events), nextSeq: body.next_seq ?? null };
     },
 
-    async publishText (envelopeText) {
-      const event = JSON.parse(envelopeText);
-      const { status, body } = await request('POST', '/events', { bodyText: envelopeText });
-      const expected = status === 201 ? 'accepted' : status === 200 ? 'duplicate' : null;
-      const seq = body?.seq;
-      const validSeq = (typeof seq === 'string' && /^[1-9]\d*$/.test(seq)) ||
-        (Number.isSafeInteger(seq) && seq > 0);
-      if (!expected || body?.status !== expected || body.event_id !== event.event_id || !validSeq) {
-        throw new CoreError('Unexpected publication acknowledgement', {status,kind:'invalid'});
-      }
-      return { status, outcome:status===200?'duplicate':'published', eventId:event.event_id, seq:body?.seq ?? null };
-    },
+    publishText: publishEnvelope,
 
-    /** Publish. 201 accepted and 200 duplicate are both success. */
-    async publish (event) {
-      const { status, body } = await request('POST', '/events', { body: event });
-      return {
-        outcome: body?.status === 'duplicate' || status === 200 ? 'duplicate' : 'published',
-        eventId: body?.event_id || event.event_id,
-        seq: body?.seq ?? null
-      };
+    async publish(event) {
+      const { outcome, eventId, seq } = await publishEnvelope(JSON.stringify(event));
+      return { outcome, eventId, seq };
     }
   };
 }
