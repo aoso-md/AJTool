@@ -166,9 +166,7 @@ test('004, restricted runtime, tenant CRUD, authenticated event processing and p
   } finally {
     await store?.close();
     await owner.end();
-    // Debian defaults its socket to a system directory that the CI user cannot write.
-  const socket = process.platform === 'win32' ? '' : " -c unix_socket_directories='" + dir.replaceAll("'", "''") + "'";
-  run('pg_ctl',['-D',cluster,'-m','fast','-w','stop']);
+    run('pg_ctl',['-D',cluster,'-m','fast','-w','stop']);
     rmSync(dir,{recursive:true,force:true});
   }
 });
