@@ -46,3 +46,20 @@ Con las dependencias bloqueadas de ambos backends instaladas, ejecutar desde la 
 ### Evidencia del ensayo local de transición
 
 PostgreSQL 17, datos sintéticos en las 13 tablas de 003. La huella conjunta de los conteos y hashes canónicos de esta ejecución fue 1d7e159c185a9717666122494be3e1f10c015da2867c380e0461d16bf7e02245. Se compararon las columnas originales; la versión de runtime y el registro nuevo de migración se comprobaron por separado. Ambas copias verdes conservaron las dos operaciones históricas retry_wait sin titular. La falla provocada antes del commit revirtió DDL y registro 004. Se arrancó cada servidor en verde y se comprobó /ready durable/shadow. Se arrancaron después los servidores compatibles de bfb0610d9495b19d5ac95161c02e15b3e221bd56 en otras copias restauradas del snapshot 003. Se utilizó clonación nativa de bases detenidas dentro de un clúster efímero; quedan pendientes la restauración desde el mecanismo de backup real del destino y la conciliación del tráfico real. La prueba ejecuta la transacción SQL de db/migrate-organization.sql expandiendo sus directivas psql mediante el cliente pg.
+
+### Drenaje de versiones con control privado en Linux
+
+Dentro de cada réplica autorizada usar el socket anunciado en el log de arranque. Ejecutar desde el directorio de la herramienta:
+
+    node src/maintenance-cli.js "$SOCKET" pause
+    node src/maintenance-cli.js "$SOCKET" status
+
+Esperar phase=paused y activeRequests=0 en **todas** las réplicas de todos los escritores de la misma base. Conservar la lista de réplicas y sus acuses. Si cambia el conjunto, repetir el corte. En el destino PostgreSQL, obtener un backup consistente con el mecanismo del proveedor o pg_dump; restaurarlo en otra base y conciliar los conteos, hashes, cursores y estados de operaciones antes de liberar el corte. Para reanudar cada réplica ejecutar:
+
+    node src/maintenance-cli.js "$SOCKET" resume
+
+CPK y MSA productivos requieren PostgreSQL. El socket de MSA informa actividad local y permite el drenaje. La copia de datos se obtiene de PostgreSQL. Estos controles requieren el nuevo binario.
+
+### Demostración en servicios independientes
+
+En noble-surprise crear únicamente dos servicios con URL propia y destinos 004 privados, restaurados a partir de copias. Mantener la ruta y los procesos de los servicios antiguos. Usar los Dockerfiles correspondientes al SHA revisado. Configurar las conexiones operativas en DATABASE_URL y la conexión TLS de consulta central en ORCA_SUBSCRIPTIONS_READ_URL con un rol limitado a SELECT. Configurar los clientes y callbacks Logto de estas URL, verificar el recurso y los scopes por herramienta y ejecutar en shadow con el poller desactivado. Comprobar /ready durable y probar dos sesiones de organizaciones autorizadas antes de habilitar consumo. Para probar la visibilidad en Core, comprobar primero el enrutamiento del tipo de evento y guardar el acuse seguido de lectura independiente por ID.
