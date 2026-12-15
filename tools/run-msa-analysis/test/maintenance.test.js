@@ -45,3 +45,23 @@ test('replica waits for worker and outstanding handler, rejects new writes, repo
   assert.equal(starts,2);
   assert.equal((await call('/write','PUT')).status,200);
 });
+
+test('Linux MSA maintenance CLI reaches a private socket', {skip: process.platform !== 'linux'}, async t => {
+  const { listenMaintenance } = await import('../src/platform/maintenance.js');
+  const { dirname } = await import('node:path');
+  const { stat } = await import('node:fs/promises');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const worker = { stop: async () => {}, start() {}, status: () => ({state:'idle'}) };
+  const control = createMaintenance({poller:worker, outboxWorker:worker, store:{tier:()=>({tier:'postgres'})}, replica:'msa-test'});
+  const ready = Promise.withResolvers();
+  const server = listenMaintenance(control.api, {info: (_label, socket) => ready.resolve(socket), error: ready.reject});
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const socket = await ready.promise;
+  assert.equal((await stat(dirname(socket))).mode & 0o777, 0o700);
+  const cli = async action => JSON.parse((await promisify(execFile)(process.execPath, ['src/maintenance-cli.js', socket, action])).stdout);
+  assert.equal((await cli('status')).replica, 'msa-test');
+  await cli('pause');
+  assert.equal((await cli('status')).phase, 'paused');
+  assert.equal((await cli('resume')).phase, 'running');
+});

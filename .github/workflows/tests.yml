@@ -38,7 +38,7 @@ jobs:
           pnpm run build
 
   tenant-acceptance:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
@@ -47,6 +47,13 @@ jobs:
         with:
           node-version: 22
       - run: corepack enable
+      - name: Install PostgreSQL 17 for the isolated tenant rehearsal
+        run: |
+          if ! test -x /usr/lib/postgresql/17/bin/initdb; then
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install --no-install-recommends -y postgresql-17
+          fi
+          /usr/lib/postgresql/17/bin/postgres --version
       - run: |
           for tool in calculate-cpk-ppk run-msa-analysis; do
             (cd tools/$tool && pnpm install --frozen-lockfile)
