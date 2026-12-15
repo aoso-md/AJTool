@@ -31,7 +31,9 @@ test('004, restricted runtime, tenant CRUD, authenticated event processing and p
   const authFile = join(dir,'bootstrap');
   writeFileSync(authFile,password+'\n',{mode:0o600});
   try { run('initdb',['-D',cluster,'-U','fixture_owner','-A','scram-sha-256','--pwfile='+authFile,'--encoding=UTF8','--locale=C'],{}); } finally { unlinkSync(authFile); }
-  run('pg_ctl',['-D',cluster,'-l',join(dir,'postgres.log'),'-o',`-p ${port} -h 127.0.0.1`,'-w','start'],{stdio:'ignore',timeout:60000});
+  // Debian defaults its socket to a system directory that the CI user cannot write.
+  const socket = process.platform === 'win32' ? '' : " -c unix_socket_directories='" + dir.replaceAll("'", "''") + "'";
+  run('pg_ctl',['-D',cluster,'-l',join(dir,'postgres.log'),'-o',`-p ${port} -h 127.0.0.1${socket}`,'-w','start'],{stdio:'ignore',timeout:60000});
   const url = role => `postgres://${role}:${password}@127.0.0.1:${port}/postgres`;
   const owner = new pg.Client({connectionString:url('fixture_owner'),connectionTimeoutMillis:4000});
   let store;
@@ -164,7 +166,9 @@ test('004, restricted runtime, tenant CRUD, authenticated event processing and p
   } finally {
     await store?.close();
     await owner.end();
-    run('pg_ctl',['-D',cluster,'-m','fast','-w','stop']);
+    // Debian defaults its socket to a system directory that the CI user cannot write.
+  const socket = process.platform === 'win32' ? '' : " -c unix_socket_directories='" + dir.replaceAll("'", "''") + "'";
+  run('pg_ctl',['-D',cluster,'-m','fast','-w','stop']);
     rmSync(dir,{recursive:true,force:true});
   }
 });
