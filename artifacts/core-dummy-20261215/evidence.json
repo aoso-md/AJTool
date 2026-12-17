@@ -1,0 +1,39 @@
+{
+  "verifiedUtc": "2026-12-17T17:47:38.649751+00:00",
+  "envelopeSha256": "dbd887b8e818d3bd0e40d63df355e8fa28a87af8ec4ef65f47b74640f7ec834f",
+  "payloadSha256": "7cebab0129821261fb515a0e2e294bd9a8b0f3360b5d4ecff1b622033983cbb4",
+  "providedReferenceSha256": "284a5076431668682a7dc1792c803cc046b67fb473838502f4a789777e6c431a",
+  "referenceReplay": "parsed, isolation_unconfirmed",
+  "readback": "NOT TESTED",
+  "consoleVisibility": "NOT VERIFIED",
+  "producerAuthorization": "NOT VERIFIED",
+  "downstream": "Unknown for active subscribers. Reference rule-pkg-005 requires acceptable.",
+  "scope": "Operator correspondence on 2026-12-15 confirms the dummy test and storage under the organization. No assertion of downstream isolation.",
+  "receipts": [
+    {
+      "timestamp": "2026-12-17T17:32:51.087Z",
+      "mode": "dry-run",
+      "eventId": "c66201cb-dbef-55c4-991c-911879dd9416",
+      "preflightHttp": 200,
+      "preflight": "absent_from_expected_chain",
+      "postAttempted": false,
+      "postHttp": null,
+      "seq": null,
+      "readback": false,
+      "status": "absent_from_expected_chain"
+    },
+    {
+      "timestamp": "2026-12-17T17:37:37.714Z",
+      "mode": "publish",
+      "eventId": "c66201cb-dbef-55c4-991c-911879dd9416",
+      "preflightHttp": 200,
+      "preflight": "absent_from_expected_chain",
+      "postAttempted": false,
+      "postHttp": null,
+      "seq": null,
+      "readback": false,
+      "status": "blocked",
+      "reason": "approval_missing"
+    }
+  ]
+}

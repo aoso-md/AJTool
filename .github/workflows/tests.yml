@@ -47,6 +47,8 @@ jobs:
         with:
           node-version: 22
       - run: corepack enable
+      - name: Verify one-off approval gates without Core credentials
+        run: node --test artifacts/core-dummy-20261215/approval.test.mjs
       - name: Install PostgreSQL 17 for the isolated tenant rehearsal
         run: |
           if ! test -x /usr/lib/postgresql/17/bin/initdb; then
