@@ -1,0 +1,46 @@
+{
+  "event_id": "c66201cb-dbef-55c4-991c-911879dd9416",
+  "timestamp": "2026-12-15T18:00:00.000Z",
+  "platform_version": "1.0",
+  "module": {
+    "id": "run_msa_analysis",
+    "version": "2.0.0"
+  },
+  "asset": {
+    "asset_id": "ENS-UI-CAL-RUIDOSO"
+  },
+  "event": {
+    "type": "MSA_VALIDATED",
+    "category": "quality",
+    "severity": "high"
+  },
+  "data": {
+    "gaugeId": "ENS-UI-CAL-RUIDOSO",
+    "studyType": "gage_rr",
+    "gageRRPercent": 99.91,
+    "repeatability": 0.420945,
+    "reproducibility": 0,
+    "ndc": 0,
+    "verdict": "unacceptable",
+    "method": "AIAG average & range",
+    "parts": 2,
+    "appraisers": 2,
+    "trials": 2,
+    "partVariation": 0.017677,
+    "totalVariation": 0.421316,
+    "contributionPercent": 99.82,
+    "acceptanceCriteria": {
+      "grrAcceptable": 10,
+      "grrMarginal": 30,
+      "minNdc": 5
+    },
+    "criteriaVersion": 0,
+    "studyId": "bcf4fa76-7a51-4d83-8e89-c0e828f50d70"
+  },
+  "metadata": {
+    "organization_id": "3751swpd4m1z",
+    "notes": "Synthetic visibility test; isolated MSA fixture."
+  },
+  "correlation_id": "19a99437-5737-45aa-ae08-3d612da64907",
+  "causation_id": "19a99437-5737-45aa-ae08-3d612da64907"
+}
