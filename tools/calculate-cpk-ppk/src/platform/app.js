@@ -17,7 +17,12 @@ import { registerOutboxRoutes } from './outbox-worker.js';
 import express from 'express';
 import { tenantGate } from './tenant.js';
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+
+// Stamped into the uploaded source after checkout. Never infer this from the requested release.
+const revisionFile = new URL('../build-revision.txt', import.meta.url);
+const revision = existsSync(revisionFile) ? readFileSync(revisionFile, 'utf8').trim() : '';
+
 import {
   attachCaller,
   authEnabled,
@@ -73,6 +78,7 @@ export function createApp ({ organizationAccess, maintenance, tool, config, core
       status: storeReady ? 'ready' : 'not_ready',
       tool: tool.id,
       version: tool.version,
+      buildRevision: /^[0-9a-f]{40}$/.test(revision) ? revision : null,
       auth: authMode,
       persistence: store.tier(),
       publish: publisher.mode,
