@@ -1,0 +1,8 @@
+# ORCA dummy event • isolated verification
+
+Restore this directory inside the repository at its original path. The publisher imports the MSA Core client. Verify envelope.json against evidence.json before use. The two recorded GET checks preceded the parser fix. Neither sent an event.
+
+1. The operator checks all active subscriptions and direct routes for MSA_VALIDATED, including CCC, for organization 3751swpd4m1z and verdict unacceptable. Record the effective routing version and the disposition of each consumer. If unknown or writable, use an operator-approved isolated subscription or test destination and verify effective routing before proceeding. A different destination requires its own reviewed client configuration. This publisher only targets official Core.
+2. Check that no publisher is running. From this directory run Publicar-Core.ps1 in PowerShell on Windows. Enter the machine key only in the masked prompt. The initial authenticated GET checks the original correlation chain. If present, verify the existing record and stop.
+3. When absent, enter the operator reference for the verified isolation, confirm AISLADO only if that evidence applies, then confirm the exact ID displayed. Never paste a credential as the reference. The script preserves the reference hash.
+4. Require a matching 201 accepted or 200 duplicate with positive sequence. Check the independent GET, organization, payload digest and lineage in the receipt. For an ambiguous result, use Consultar-Core.ps1 for read-only reconciliation before any retry. Keep the same ID. Ask the operator to verify the organization selector using the confirmed ID and sequence.
