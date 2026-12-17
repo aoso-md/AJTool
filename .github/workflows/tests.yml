@@ -60,4 +60,5 @@ jobs:
           done
           export PG_BIN=/usr/lib/postgresql/17/bin
           test -x "$PG_BIN/initdb"
+          node --test deploy/official/verify-ready.test.mjs
           node --test db/test/organization-auth.mjs db/test/organization-isolation.mjs
